@@ -2498,13 +2498,42 @@ function idDeUsuarioObj(u) {
     return normalizarIdUsuario(u.id || u.user_id || u.userId || u._id || '');
 }
 
+/** Elige el nombre legible más completo entre varias fuentes BC/listado. */
+function mejorNombreLegible(...valores) {
+    let mejor = '';
+    for (const v of valores) {
+        if (v == null) continue;
+        const s = String(v).trim();
+        if (!s) continue;
+        if (s.length > mejor.length) {
+            mejor = s;
+        } else if (s.length === mejor.length && s.includes(' ') && !mejor.includes(' ')) {
+            mejor = s;
+        }
+    }
+    return mejor;
+}
+
+/** Nombre del creador: mismo criterio que la columna «Creado por» del listado. */
+function resolverNombreCreadorIncidencia(detalle, incCache) {
+    const userIdCreador = (detalle && (detalle.user_name || detalle.Id_Uduario_Gtask || detalle.Id_Usuario_Gtask))
+        || (incCache && incCache.usuario_creador);
+    const nombrePreferido = mejorNombreLegible(
+        incCache && incCache.nombre_usuario_creador,
+        detalle && detalle.NombreUsuarioCreador,
+        detalle && detalle.nombre_usuario_creador,
+        detalle && detalle.user
+    );
+    return obtenerNombreUsuario(userIdCreador, false, nombrePreferido);
+}
+
 // Obtener nombre de usuario por ID (opcionalmente con nombre ya resuelto desde BC)
 function obtenerNombreUsuario(userId, asignado, nombreResuelto) {
     const nombreBc = (nombreResuelto != null && String(nombreResuelto).trim()) ? String(nombreResuelto).trim() : '';
-    if (nombreBc) return nombreBc;
 
     const id = normalizarIdUsuario(userId);
     if (!id) {
+        if (nombreBc) return nombreBc;
         return asignado ? 'Sin asignar' : 'N/A';
     }
 
@@ -2514,12 +2543,19 @@ function obtenerNombreUsuario(userId, asignado, nombreResuelto) {
         return uid && (uid === id || uid.includes(id) || id.includes(uid));
     });
 
+    let nombreLista = '';
     if (usuario) {
         const nombre = usuario.name || usuario.username || usuario.nombre || '';
         const ape = usuario.surname || usuario.suranme || usuario.lastname || usuario.lastName || '';
-        if (nombre && ape) return `${nombre} ${ape}`.trim();
-        if (nombre) return nombre;
+        if (nombre && ape) nombreLista = `${nombre} ${ape}`.trim();
+        else if (nombre) nombreLista = nombre;
     }
+
+    if (nombreBc && nombreLista) {
+        return nombreLista.length > nombreBc.length ? nombreLista : nombreBc;
+    }
+    if (nombreBc) return nombreBc;
+    if (nombreLista) return nombreLista;
 
     // Si no se encuentra, devolver el ID
     return id;
@@ -2547,8 +2583,7 @@ function mostrarDetalleIncidencia(detalle) {
     }
     
     // Detalle BC: user/user_assigned_name/user_follow_name = nombres; user_name/user_assigned/user_follow = ids
-    const userIdCreador = detalle.user_name || detalle.Id_Uduario_Gtask || detalle.Id_Usuario_Gtask;
-    const nombreCreador = obtenerNombreUsuario(userIdCreador, false, detalle.user || (incCache && incCache.nombre_usuario_creador));
+    const nombreCreador = resolverNombreCreadorIncidencia(detalle, incCache);
     // Usuario asignado: ID puede venir en varios campos del detalle BC
     const userIdAsignado = detalle.Id_Uduario_Gtask_Asignado || detalle.Id_Usuario_Gtask_Asignado || detalle.user_assigned;
     const nombreUsuario = obtenerNombreUsuario(userIdAsignado, true, detalle.user_assigned_name || (incCache && incCache.nombre_usuario));
@@ -3683,13 +3718,7 @@ async function generarPDF(detalle, idGtask) {
         doc.setFont('helvetica', 'bold');
         doc.text('Usuario:', margin, yPos);
         doc.setFont('helvetica', 'normal');
-        const userIdCreadorPdf = detalle.user_name || detalle.Id_Uduario_Gtask || detalle.Id_Usuario_Gtask
-            || (incCachePdf && incCachePdf.usuario_creador);
-        const nombreCreadorPdf = obtenerNombreUsuario(
-            userIdCreadorPdf,
-            false,
-            detalle.user || (incCachePdf && incCachePdf.nombre_usuario_creador)
-        );
+        const nombreCreadorPdf = resolverNombreCreadorIncidencia(detalle, incCachePdf);
         doc.text(nombreCreadorPdf, margin + 25, yPos);
         yPos += lineHeight + 3;
         
