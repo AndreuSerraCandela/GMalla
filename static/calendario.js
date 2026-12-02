@@ -3679,13 +3679,18 @@ async function generarPDF(detalle, idGtask) {
         doc.text(descripcionLines, margin, yPos);
         yPos += descripcionLines.length * lineHeight + 3;
         
-        // Usuario debajo de "Usuario:"
+        // Creador de la incidencia (mismo criterio que el modal «Creado por»)
         doc.setFont('helvetica', 'bold');
         doc.text('Usuario:', margin, yPos);
         doc.setFont('helvetica', 'normal');
-        const userId = detalle.user || detalle.user_name;
-        const nombreUsuario = obtenerNombreUsuario(userId,true);
-        doc.text(nombreUsuario, margin + 25, yPos);
+        const userIdCreadorPdf = detalle.user_name || detalle.Id_Uduario_Gtask || detalle.Id_Usuario_Gtask
+            || (incCachePdf && incCachePdf.usuario_creador);
+        const nombreCreadorPdf = obtenerNombreUsuario(
+            userIdCreadorPdf,
+            false,
+            detalle.user || (incCachePdf && incCachePdf.nombre_usuario_creador)
+        );
+        doc.text(nombreCreadorPdf, margin + 25, yPos);
         yPos += lineHeight + 3;
         
         // Preparar QR de ubicación antes de mostrar Elemento (si hay coordenadas)
