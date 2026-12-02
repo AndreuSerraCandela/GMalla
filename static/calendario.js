@@ -3522,6 +3522,31 @@ async function imprimirPDFPasandoPorActualizar() {
     }
 }
 
+/** Mismo criterio que la columna Nº del listado (OData No); no usar Id_Gtask como Nº. */
+function obtenerNumeroIncidenciaParaImpresion(detalle, idGtask) {
+    if (detalle && typeof detalle === 'object') {
+        const campos = [
+            'No', 'No_', 'No.', 'no', 'Numero', 'numero', 'NUMERO',
+            'incidenceNo', 'noIncidencia', 'NumeroIncidencia', 'numeroIncidencia',
+            'Number', 'number'
+        ];
+        for (const k of campos) {
+            const v = detalle[k];
+            if (v != null && String(v).trim() !== '') {
+                return String(v).trim();
+            }
+        }
+    }
+    const incCache = (estado.incidencias || []).find(
+        i => String(i.id_gtask || i.no) === String(idGtask)
+    );
+    if (incCache && incCache.no != null && String(incCache.no).trim() !== '') {
+        const prefijoOt = esOrdenTrabajo(incCache) ? 'OT ' : '';
+        return prefijoOt + String(incCache.no).trim();
+    }
+    return '';
+}
+
 // Generar PDF con el detalle de la incidencia
 async function generarPDF(detalle, idGtask) {
     try {
@@ -3580,9 +3605,20 @@ async function generarPDF(detalle, idGtask) {
         let qrMapsSize = 15; // Tamaño más pequeño del QR de ubicación
         
         // Título (ajustado para no superponerse con el QR)
+        const incCachePdf = (estado.incidencias || []).find(
+            i => String(i.id_gtask || i.no) === String(idGtask)
+        );
+        const esOrdenPdf = parseBooleanLike(detalle.Es_Peticion ?? detalle.es_peticion)
+            || (incCachePdf && esOrdenTrabajo(incCachePdf));
+        const tituloPdf = esOrdenPdf ? 'Detalle de Orden de trabajo' : 'Detalle de Incidencia';
+        const noIncidenciaPdf = obtenerNumeroIncidenciaParaImpresion(detalle, idGtask);
         doc.setFontSize(18);
         doc.setFont('helvetica', 'bold');
-        doc.text('Detalle de Incidencia', margin, yPos);
+        doc.text(tituloPdf, margin, yPos);
+        if (noIncidenciaPdf) {
+            const tituloAncho = doc.getTextWidth(tituloPdf);
+            doc.text(noIncidenciaPdf, margin + tituloAncho + 4, yPos);
+        }
         yPos += 10;
         
         // Información de la incidencia
