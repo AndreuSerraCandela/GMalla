@@ -447,6 +447,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     // Cargar filtro guardado
     cargarFiltroUsuarios();
+
+    const impresionLoteBtn = document.getElementById('impresion-lote-btn');
+    if (impresionLoteBtn) {
+        impresionLoteBtn.addEventListener('click', ejecutarImpresionPorLotes);
+    }
     
     // Panel lateral arriba a la derecha (abrir/cerrar)
     const sidebarPanel = document.getElementById('sidebar-panel');
@@ -568,6 +573,8 @@ function aplicarPermisosUI() {
     if (reasignarAutoBtn) reasignarAutoBtn.style.display = (p.puede_asignar !== false) ? '' : 'none';
     const sectionOrdenes = document.getElementById('filtro-ordenes-section');
     if (sectionOrdenes) sectionOrdenes.style.display = (p.puede_ver_ordenes !== false) ? '' : 'none';
+    const loteSection = document.getElementById('impresion-lote-section');
+    if (loteSection) loteSection.style.display = (p.puede_imprimir !== false) ? '' : 'none';
     // Tipos de incidencia y botones modificar/imprimir se aplican al generar vistas
 }
 
@@ -3601,6 +3608,193 @@ async function imprimirPDFPasandoPorActualizar() {
     }
 }
 
+const MAX_INCIDENCIAS_IMPRESION_LOTE = 50;
+
+/** Parsea «INC001808», «1808», etc. Devuelve prefijo, valor numérico y ancho de dígitos. */
+function parseEntradaNumeroIncidencia(texto) {
+    const raw = String(texto || '').trim();
+    if (!raw) return null;
+    const upper = raw.toUpperCase().replace(/\s+/g, '');
+    const m = upper.match(/^([A-Z]{0,5})(\d+)$/);
+    if (!m) return null;
+    const prefijo = m[1] || 'INC';
+    const digitos = m[2];
+    const numero = parseInt(digitos, 10);
+    if (Number.isNaN(numero)) return null;
+    return { prefijo, numero, anchoDigitos: digitos.length };
+}
+
+function formatearNumeroIncidenciaDesdePartes(prefijo, numero, anchoDigitos) {
+    const pad = String(numero).padStart(anchoDigitos, '0');
+    return `${prefijo}${pad}`;
+}
+
+function normalizarNoIncidencia(no) {
+    return String(no || '').trim().toUpperCase().replace(/\s+/g, '');
+}
+
+function buscarIncidenciaEnCachePorNo(noFormateado) {
+    const target = normalizarNoIncidencia(noFormateado);
+    return (estado.incidencias || []).find(inc => normalizarNoIncidencia(inc.no) === target);
+}
+
+function validarRangoImpresionLote(inicialTexto, finalTexto) {
+    const a = parseEntradaNumeroIncidencia(inicialTexto);
+    const b = parseEntradaNumeroIncidencia(finalTexto);
+    if (!a || !b) {
+        return { ok: false, error: 'Introduce números de incidencia válidos (p. ej. INC001800 o 1800).' };
+    }
+    if (a.prefijo !== b.prefijo) {
+        return { ok: false, error: 'El número inicial y el final deben compartir el mismo prefijo (p. ej. ambos INC).' };
+    }
+    if (a.numero > b.numero) {
+        return { ok: false, error: 'El número inicial no puede ser mayor que el final.' };
+    }
+    const anchoDigitos = Math.max(a.anchoDigitos, b.anchoDigitos);
+    const cantidad = b.numero - a.numero + 1;
+    if (cantidad > MAX_INCIDENCIAS_IMPRESION_LOTE) {
+        return {
+            ok: false,
+            error: `El rango incluye ${cantidad} incidencias; el máximo permitido es ${MAX_INCIDENCIAS_IMPRESION_LOTE}. Reduce el intervalo.`
+        };
+    }
+    return {
+        ok: true,
+        prefijo: a.prefijo,
+        desde: a.numero,
+        hasta: b.numero,
+        anchoDigitos,
+        cantidad
+    };
+}
+
+async function ejecutarImpresionPorLotes() {
+    const perm = estado.permisos || {};
+    if (perm.puede_imprimir === false) {
+        alert('No tiene permiso para imprimir incidencias.');
+        return;
+    }
+    const inputDesde = document.getElementById('impresion-lote-desde');
+    const inputHasta = document.getElementById('impresion-lote-hasta');
+    const estadoEl = document.getElementById('impresion-lote-estado');
+    const btn = document.getElementById('impresion-lote-btn');
+    if (!inputDesde || !inputHasta) return;
+
+    const setMsg = (t) => { if (estadoEl) estadoEl.textContent = t || ''; };
+    setMsg('');
+    const validacion = validarRangoImpresionLote(inputDesde.value, inputHasta.value);
+    if (!validacion.ok) {
+        alert(validacion.error);
+        return;
+    }
+
+    const pendientes = [];
+    const noEncontrados = [];
+    for (let n = validacion.desde; n <= validacion.hasta; n++) {
+        const noBc = formatearNumeroIncidenciaDesdePartes(validacion.prefijo, n, validacion.anchoDigitos);
+        const inc = buscarIncidenciaEnCachePorNo(noBc);
+        if (!inc) {
+            noEncontrados.push(noBc);
+            continue;
+        }
+        const idGtask = inc.id_gtask || inc.no;
+        if (!idGtask) {
+            noEncontrados.push(noBc);
+            continue;
+        }
+        pendientes.push({ no: noBc, idGtask });
+    }
+
+    if (pendientes.length === 0) {
+        alert(
+            'No se encontró ninguna incidencia del rango en los datos cargados.\n\n' +
+                'Pulsa «Refrescar» para actualizar el listado o comprueba los números.'
+        );
+        return;
+    }
+
+    if (noEncontrados.length > 0) {
+        const preview = noEncontrados.slice(0, 8).join(', ');
+        const extra = noEncontrados.length > 8 ? ` y ${noEncontrados.length - 8} más` : '';
+        if (!confirm(
+            `No aparecen en el listado actual: ${preview}${extra}.\n\n` +
+                `Se generará el PDF solo con ${pendientes.length} incidencia(s) encontradas. ¿Continuar?`
+        )) {
+            return;
+        }
+    }
+
+    const prevBtnText = btn ? btn.textContent : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Generando PDF...';
+    }
+
+    try {
+        let doc = null;
+        let errores = [];
+        let paginasOk = 0;
+
+        for (let i = 0; i < pendientes.length; i++) {
+            const { no, idGtask } = pendientes[i];
+            setMsg(`Cargando ${no} (${i + 1}/${pendientes.length})…`);
+            let detalle;
+            try {
+                const response = await fetch(`/api/detalle-incidencia/${encodeURIComponent(idGtask)}`);
+                const data = await response.json();
+                if (!data.success || !data.detalle) {
+                    errores.push(`${no}: ${data.error || 'sin detalle'}`);
+                    continue;
+                }
+                detalle = data.detalle;
+            } catch (e) {
+                errores.push(`${no}: ${e.message || e}`);
+                continue;
+            }
+
+            setMsg(`Imprimiendo ${no} (${i + 1}/${pendientes.length})…`);
+            try {
+                doc = await generarPDF(detalle, idGtask, {
+                    doc,
+                    nuevaPagina: !!doc,
+                    guardar: false
+                });
+                paginasOk++;
+            } catch (e) {
+                errores.push(`${no}: ${e.message || e}`);
+            }
+        }
+
+        if (!doc) {
+            alert('No se pudo generar ninguna página del PDF.\n\n' + (errores.join('\n') || ''));
+            return;
+        }
+
+        const noDesde = formatearNumeroIncidenciaDesdePartes(validacion.prefijo, validacion.desde, validacion.anchoDigitos);
+        const noHasta = formatearNumeroIncidenciaDesdePartes(validacion.prefijo, validacion.hasta, validacion.anchoDigitos);
+        const fecha = new Date().toISOString().split('T')[0];
+        const fileName = `Incidencias_${noDesde}_${noHasta}_${fecha}.pdf`;
+        doc.save(fileName);
+
+        let resumen = `PDF generado con ${paginasOk} incidencia(s).`;
+        if (errores.length) {
+            resumen += ' Errores: ' + errores.slice(0, 3).join('; ');
+            if (errores.length > 3) resumen += ` (+${errores.length - 3})`;
+        }
+        setMsg(resumen);
+        if (errores.length) {
+            alert(`PDF generado, pero algunas incidencias no se incluyeron:\n\n${errores.join('\n')}`);
+        }
+    } catch (e) {
+        alert('Error al generar el PDF por lotes: ' + (e.message || e));
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = prevBtnText;
+        }
+    }
+}
+
 /** Mismo criterio que la columna Nº del listado (OData No); no usar Id_Gtask como Nº. */
 function obtenerNumeroIncidenciaParaImpresion(detalle, idGtask) {
     if (detalle && typeof detalle === 'object') {
@@ -3626,11 +3820,17 @@ function obtenerNumeroIncidenciaParaImpresion(detalle, idGtask) {
     return '';
 }
 
-// Generar PDF con el detalle de la incidencia
-async function generarPDF(detalle, idGtask) {
+// Generar PDF con el detalle de la incidencia (opcional: doc existente para impresión por lotes)
+async function generarPDF(detalle, idGtask, opciones = {}) {
+    const guardar = opciones.guardar !== false;
     try {
         const { jsPDF } = window.jspdf;
-        const doc = new jsPDF('p', 'mm', 'a4');
+        let doc = opciones.doc;
+        if (!doc) {
+            doc = new jsPDF('p', 'mm', 'a4');
+        } else if (opciones.nuevaPagina) {
+            doc.addPage();
+        }
         
         const pageWidth = doc.internal.pageSize.getWidth();
         const pageHeight = doc.internal.pageSize.getHeight();
@@ -3964,13 +4164,17 @@ async function generarPDF(detalle, idGtask) {
             }
         }
         
-        // Guardar PDF
-        const fileName = `Incidencia_${idGtask}_${new Date().toISOString().split('T')[0]}.pdf`;
-        doc.save(fileName);
-        
+        if (guardar) {
+            const fileName = opciones.fileName || `Incidencia_${idGtask}_${new Date().toISOString().split('T')[0]}.pdf`;
+            doc.save(fileName);
+        }
+        return doc;
     } catch (error) {
         console.error('Error generando PDF:', error);
-        alert('Error al generar el PDF: ' + error.message);
+        if (guardar) {
+            alert('Error al generar el PDF: ' + error.message);
+        }
+        throw error;
     }
 }
 

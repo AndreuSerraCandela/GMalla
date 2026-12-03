@@ -126,6 +126,18 @@
                     </select>
                 </div>
             </div>
+            <div class="sidebar-section" id="impresion-lote-section">
+                <h3>Imprimir por lotes</h3>
+                <p class="impresion-lote-ayuda">Un solo PDF con todas las incidencias entre dos números (máximo 50).</p>
+                <div class="impresion-lote-campos">
+                    <label for="impresion-lote-desde">Nº incidencia inicial</label>
+                    <input type="text" id="impresion-lote-desde" class="impresion-lote-input" placeholder="INC001800" autocomplete="off" inputmode="text">
+                    <label for="impresion-lote-hasta">Nº incidencia final</label>
+                    <input type="text" id="impresion-lote-hasta" class="impresion-lote-input" placeholder="INC001810" autocomplete="off" inputmode="text">
+                    <button type="button" id="impresion-lote-btn" class="btn-sidebar btn-impresion-lote">🖨️ Generar PDF del lote</button>
+                    <p id="impresion-lote-estado" class="impresion-lote-estado" aria-live="polite"></p>
+                </div>
+            </div>
             <div class="sidebar-section">
                 <div class="sidebar-buttons">
                     <button id="nueva-peticion-emt-btn" class="btn-sidebar" type="button">Petición EMT</button>

@@ -409,6 +409,48 @@ body {
     color: white !important;
 }
 
+.impresion-lote-ayuda {
+    color: #555;
+    font-size: 12px;
+    margin: 0 0 10px;
+    line-height: 1.4;
+}
+
+.impresion-lote-campos {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.impresion-lote-campos label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--malla-text, #333);
+    margin-top: 4px;
+}
+
+.impresion-lote-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    font-size: 13px;
+    font-family: 'Montserrat', sans-serif;
+}
+
+.impresion-lote-estado {
+    font-size: 12px;
+    margin: 6px 0 0;
+    color: #555;
+    min-height: 1.2em;
+}
+
+.btn-impresion-lote {
+    margin-top: 8px;
+    text-align: center;
+}
+
 .peticion-ayuda {
     color: #555;
     font-size: 0.9rem;
