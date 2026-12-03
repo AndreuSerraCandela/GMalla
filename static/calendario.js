@@ -143,7 +143,7 @@ function getVistaListaColumnDisplayValue(inc, col) {
     if (col === 'subtipo') return inc.subtipo_incidencia || '-';
     if (col === 'comunicado_emt') return parseBooleanLike(inc.comunicado_por_emt) ? 'Sí' : 'No';
     if (col === 'recurso') return formatearRecursoDisplay(inc);
-    if (col === 'usuario_creador') return obtenerNombreUsuario(inc.usuario_creador, false, inc.nombre_usuario_creador) || '';
+    if (col === 'usuario_creador') return resolverNombreCreadorIncidencia(null, inc) || '';
     if (col === 'usuario') return obtenerNombreUsuario(inc.usuario, true, inc.nombre_usuario) || '';
     if (col === 'usuario_seguimiento') {
         if (!inc.usuario_seguimiento && !(inc.nombre_usuario_seguimiento || '').trim()) return 'Sin seguimiento';
@@ -1914,7 +1914,7 @@ function generarVistaLista() {
             const user = (inc.usuario || '').toLowerCase();
             const userNombre = nombreUsuario(inc.usuario).toLowerCase();
             const creador = (inc.usuario_creador || '').toLowerCase();
-            const creadorNombre = (inc.nombre_usuario_creador || nombreUsuario(inc.usuario_creador) || '').toLowerCase();
+            const creadorNombre = (resolverNombreCreadorIncidencia(null, inc) || '').toLowerCase();
             const seguimiento = (inc.usuario_seguimiento || '').toLowerCase();
             const seguimientoNombre = (inc.nombre_usuario_seguimiento || nombreUsuario(inc.usuario_seguimiento) || '').toLowerCase();
             const asignadoNombre = (inc.nombre_usuario || userNombre || '').toLowerCase();
@@ -1940,7 +1940,7 @@ function generarVistaLista() {
         if (c === 'subtipo') return (inc.subtipo_incidencia || '').toLowerCase();
         if (c === 'comunicado_emt') return parseBooleanLike(inc.comunicado_por_emt) ? 'sí' : 'no';
         if (c === 'recurso') return (inc.resource_name || inc.recurso || '').toLowerCase();
-        if (c === 'usuario_creador') return (obtenerNombreUsuario(inc.usuario_creador, false, inc.nombre_usuario_creador) || '').toLowerCase();
+        if (c === 'usuario_creador') return (resolverNombreCreadorIncidencia(null, inc) || '').toLowerCase();
         if (c === 'usuario') return (obtenerNombreUsuario(inc.usuario, true, inc.nombre_usuario) || '').toLowerCase();
         if (c === 'usuario_seguimiento') return getVistaListaColumnDisplayValue(inc, 'usuario_seguimiento').toLowerCase();
         return '';
@@ -1988,7 +1988,7 @@ function generarVistaLista() {
         const tipoIncidencia = inc.tipo_incidencia || '-';
         const subtipoIncidencia = inc.subtipo_incidencia || '-';
         const comunicadoEMT = parseBooleanLike(inc.comunicado_por_emt) ? 'Sí' : 'No';
-        const creadoPor = obtenerNombreUsuario(inc.usuario_creador, false, inc.nombre_usuario_creador);
+        const creadoPor = resolverNombreCreadorIncidencia(null, inc);
         const usuarioAsignado = obtenerNombreUsuario(inc.usuario, true, inc.nombre_usuario);
         const usuarioSeguimiento = getVistaListaColumnDisplayValue(inc, 'usuario_seguimiento');
         const idGtask = inc.id_gtask || inc.no;
@@ -2498,33 +2498,44 @@ function idDeUsuarioObj(u) {
     return normalizarIdUsuario(u.id || u.user_id || u.userId || u._id || '');
 }
 
-/** Elige el nombre legible más completo entre varias fuentes BC/listado. */
-function mejorNombreLegible(...valores) {
-    let mejor = '';
-    for (const v of valores) {
+/** Une nombre y apellido sin repetir el apellido si ya está en el nombre. */
+function unirNombreApellido(nombre, apellido) {
+    const n = String(nombre || '').trim();
+    const a = String(apellido || '').trim();
+    if (!n) return a;
+    if (!a) return n;
+    const nLow = n.toLowerCase();
+    const aLow = a.toLowerCase();
+    if (nLow === aLow) return n;
+    if (nLow.endsWith(' ' + aLow) || nLow.endsWith(aLow)) return n;
+    return `${n} ${a}`.trim();
+}
+
+/**
+ * Nombre del creador en BC: un solo campo con nombre y apellidos (NombreUsuarioCreador).
+ * Es el mismo valor que usa la columna «Creado por» del calendario; no se concatena con GTask.
+ */
+function nombreUsuarioCreadorBc(detalle, incCache) {
+    const fuentes = [
+        incCache && incCache.nombre_usuario_creador,
+        detalle && detalle.NombreUsuarioCreador,
+        detalle && detalle.nombre_usuario_creador,
+    ];
+    for (const v of fuentes) {
         if (v == null) continue;
         const s = String(v).trim();
-        if (!s) continue;
-        if (s.length > mejor.length) {
-            mejor = s;
-        } else if (s.length === mejor.length && s.includes(' ') && !mejor.includes(' ')) {
-            mejor = s;
-        }
+        if (s) return s;
     }
-    return mejor;
+    return '';
 }
 
 /** Nombre del creador: mismo criterio que la columna «Creado por» del listado. */
 function resolverNombreCreadorIncidencia(detalle, incCache) {
-    const userIdCreador = (detalle && (detalle.user_name || detalle.Id_Uduario_Gtask || detalle.Id_Usuario_Gtask))
-        || (incCache && incCache.usuario_creador);
-    const nombrePreferido = mejorNombreLegible(
-        incCache && incCache.nombre_usuario_creador,
-        detalle && detalle.NombreUsuarioCreador,
-        detalle && detalle.nombre_usuario_creador,
-        detalle && detalle.user
-    );
-    return obtenerNombreUsuario(userIdCreador, false, nombrePreferido);
+    const nombreBc = nombreUsuarioCreadorBc(detalle, incCache);
+    if (nombreBc) return nombreBc;
+    const userIdCreador = (incCache && incCache.usuario_creador)
+        || (detalle && (detalle.Id_Uduario_Gtask || detalle.Id_Usuario_Gtask || detalle.user_name));
+    return obtenerNombreUsuario(userIdCreador, false, '');
 }
 
 // Obtener nombre de usuario por ID (opcionalmente con nombre ya resuelto desde BC)
@@ -2547,11 +2558,16 @@ function obtenerNombreUsuario(userId, asignado, nombreResuelto) {
     if (usuario) {
         const nombre = usuario.name || usuario.username || usuario.nombre || '';
         const ape = usuario.surname || usuario.suranme || usuario.lastname || usuario.lastName || '';
-        if (nombre && ape) nombreLista = `${nombre} ${ape}`.trim();
-        else if (nombre) nombreLista = nombre;
+        nombreLista = unirNombreApellido(nombre, ape);
     }
 
     if (nombreBc && nombreLista) {
+        if (
+            nombreLista.length > nombreBc.length
+            && nombreLista.toLowerCase().startsWith(nombreBc.toLowerCase())
+        ) {
+            return nombreBc;
+        }
         return nombreLista.length > nombreBc.length ? nombreLista : nombreBc;
     }
     if (nombreBc) return nombreBc;
