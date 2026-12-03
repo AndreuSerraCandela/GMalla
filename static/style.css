@@ -707,7 +707,14 @@ body {
     border-bottom: 1px solid #eee;
     vertical-align: top;
 }
+.vista-lista-tabla tbody tr.vista-lista-fila-incidencia {
+    cursor: pointer;
+}
 .vista-lista-tabla tbody tr:hover {
+    background: #f8f8f8;
+}
+.vista-lista-tabla tbody tr.vista-lista-fila-seleccionada,
+.vista-lista-tabla tbody tr.vista-lista-fila-seleccionada:hover {
     background: #f8f8f8;
 }
 .vista-lista-tabla .col-acciones {

@@ -87,7 +87,9 @@ let vistaListaEstado = {
     sortCol: 'fecha',
     sortDir: -1, // -1 desc, 1 asc
     /** Filtro tipo Excel por columna: clave data-sort → Set de valores mostrados permitidos; ausente/null = sin filtro en esa columna. */
-    columnFilters: {}
+    columnFilters: {},
+    /** id_gtask de la fila seleccionada con clic (persiste al quitar el ratón). */
+    filaSeleccionadaId: null
 };
 
 const VISTA_LISTA_SORT_COLS = ['no', 'fecha', 'estado', 'descripcion', 'tipo', 'subtipo', 'comunicado_emt', 'recurso', 'usuario_creador', 'usuario', 'usuario_seguimiento'];
@@ -2000,6 +2002,12 @@ function generarVistaLista() {
             puedeModificar ? `<button type="button" class="btn-editar-lista" data-id-gtask="${escapeHtml(idGtask)}" title="Editar">✎</button>` : '',
             puedeImprimir ? `<button type="button" class="btn-imprimir-lista" data-id-gtask="${escapeHtml(idGtask)}" title="Imprimir PDF">🖨️</button>` : ''
         ].filter(Boolean).join('');
+        tr.dataset.idGtask = String(idGtask);
+        tr.classList.add('vista-lista-fila-incidencia');
+        if (vistaListaEstado.filaSeleccionadaId != null
+            && String(vistaListaEstado.filaSeleccionadaId) === String(idGtask)) {
+            tr.classList.add('vista-lista-fila-seleccionada');
+        }
         tr.innerHTML = `
             <td class="vista-lista-no">${escapeHtml(noIncidencia)}</td>
             <td class="vista-lista-fecha">${fechaStr}</td>
@@ -2035,9 +2043,29 @@ function generarVistaLista() {
     actualizarIndicadoresAutofiltroVistaLista();
 }
 
+function initVistaListaSeleccionFila() {
+    const tbody = document.getElementById('vista-lista-body');
+    if (!tbody || tbody.dataset.filaSelInited) return;
+    tbody.dataset.filaSelInited = '1';
+    tbody.addEventListener('click', (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest('button, a, .vista-lista-acciones')) return;
+        const tr = e.target.closest('tr.vista-lista-fila-incidencia');
+        if (!tr || !tr.dataset.idGtask) return;
+        const id = tr.dataset.idGtask;
+        if (vistaListaEstado.filaSeleccionadaId === id) return;
+        vistaListaEstado.filaSeleccionadaId = id;
+        tbody.querySelectorAll('tr.vista-lista-fila-seleccionada').forEach(r => {
+            r.classList.remove('vista-lista-fila-seleccionada');
+        });
+        tr.classList.add('vista-lista-fila-seleccionada');
+    });
+}
+
 // Inicializar filtro y ordenación de la vista lista (llamar al cargar la página y al mostrar vista lista)
 function initVistaListaFiltroYOrden() {
     initVistaListaAutofiltros();
+    initVistaListaSeleccionFila();
     const inputFiltro = document.getElementById('vista-lista-input-filtro');
     if (inputFiltro && !inputFiltro.dataset.inited) {
         inputFiltro.dataset.inited = '1';
